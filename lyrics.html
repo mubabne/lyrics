@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Lyrics</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;1,9..144,400&family=Inter:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: #0a0910;
+    color: #fff;
+    font-family: "Inter", system-ui, sans-serif;
+    overflow: hidden;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  body.idle { cursor: none; }
+
+  /* ---------- moving color background ---------- */
+  .bg { position: fixed; inset: 0; z-index: 0; overflow: hidden; }
+  .blob {
+    position: absolute;
+    border-radius: 50%;
+    filter: blur(100px);
+    opacity: .5;
+    transition: background-color 2.5s ease;
+    will-change: transform;
+  }
+  .blob:nth-child(1) { width: 65vmax; height: 65vmax; top: -25vmax; left: -20vmax; animation: drift1 24s ease-in-out infinite alternate; }
+  .blob:nth-child(2) { width: 60vmax; height: 60vmax; bottom: -30vmax; right: -20vmax; animation: drift2 28s ease-in-out infinite alternate; }
+  .blob:nth-child(3) { width: 40vmax; height: 40vmax; top: 35%; left: 45%; opacity: .3; animation: drift3 32s ease-in-out infinite alternate; }
+  @keyframes drift1 { to { transform: translate(18vw, 14vh) scale(1.15); } }
+  @keyframes drift2 { to { transform: translate(-16vw, -12vh) scale(1.1); } }
+  @keyframes drift3 { to { transform: translate(-30vw, -20vh) scale(.85); } }
+  .vignette {
+    position: fixed; inset: 0; z-index: 1; pointer-events: none;
+    background: radial-gradient(ellipse at center, transparent 35%, rgba(5, 4, 10, .75) 100%);
+  }
+
+  /* ---------- the lyric lines ---------- */
+  .stage {
+    position: fixed; inset: 0; z-index: 2;
+    display: grid; place-items: center;
+    padding: 0 6vw;
+  }
+  .line {
+    grid-area: 1 / 1;
+    max-width: 1100px;
+    text-align: center;
+    font-family: "Fraunces", Georgia, serif;
+    font-weight: 500;
+    font-size: clamp(2rem, 6vw, 4.8rem);
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+    text-shadow: 0 0 40px rgba(255, 255, 255, .25);
+  }
+  .word {
+    display: inline-block;
+    animation: wordIn .8s cubic-bezier(.2, .8, .2, 1) both;
+  }
+  @keyframes wordIn {
+    from { opacity: 0; transform: translateY(.35em); filter: blur(10px); }
+    to   { opacity: 1; transform: none; filter: blur(0); }
+  }
+
+  /* instrumental break: three breathing dots */
+  .line.break { display: flex; gap: .5em; justify-content: center; animation: fadeIn 1s both; }
+  .dot {
+    width: .22em; height: .22em; border-radius: 50%;
+    background: #fff; opacity: .2;
+    animation: breathe 1.4s ease-in-out infinite;
+  }
+  .dot:nth-child(2) { animation-delay: .2s; }
+  .dot:nth-child(3) { animation-delay: .4s; }
+  @keyframes breathe { 50% { opacity: .9; transform: scale(1.3); } }
+  @keyframes fadeIn { from { opacity: 0; } }
+
+  .line.leaving { animation: lineOut .9s cubic-bezier(.4, 0, .2, 1) forwards; }
+  @keyframes lineOut { to { opacity: 0; transform: translateY(-.5em) scale(.97); filter: blur(12px); } }
+
+  body.paused .word,
+  body.paused .dot { animation-play-state: paused; }
+
+  /* upcoming line preview */
+  .next {
+    position: fixed; z-index: 2; left: 0; right: 0; bottom: 15vh;
+    padding: 0 8vw;
+    text-align: center;
+    font-family: "Fraunces", Georgia, serif;
+    font-style: italic;
+    font-size: clamp(1rem, 2.2vw, 1.5rem);
+    color: rgba(255, 255, 255, .35);
+    transition: opacity .5s ease;
+  }
+
+  /* ---------- corners ---------- */
+  .now { position: fixed; z-index: 3; top: 28px; left: 32px; font-size: .85rem; letter-spacing: .04em; }
+  .now b { display: block; font-weight: 500; }
+  .now span { color: rgba(255, 255, 255, .55); }
+
+  .pill {
+    position: fixed; z-index: 3; top: 26px; right: 32px;
+    padding: 6px 14px; border-radius: 999px;
+    font-size: .75rem; letter-spacing: .08em; text-transform: uppercase;
+    background: rgba(255, 255, 255, .1); border: 1px solid rgba(255, 255, 255, .2);
+    opacity: 0; transition: opacity .4s;
+  }
+  body.paused.started .pill { opacity: 1; }
+
+  .hint {
+    position: fixed; z-index: 3; bottom: 22px; right: 32px;
+    font-size: .75rem; letter-spacing: .05em; color: rgba(255, 255, 255, .4);
+    transition: opacity .6s;
+  }
+  body.idle .hint { opacity: 0; }
+
+  .progress { position: fixed; z-index: 3; left: 0; right: 0; bottom: 0; height: 3px; background: rgba(255, 255, 255, .08); }
+  .progress i { display: block; height: 100%; background: rgba(255, 255, 255, .7); transform-origin: left; transform: scaleX(0); }
+
+  /* ---------- start / end screen ---------- */
+  .overlay {
+    position: fixed; inset: 0; z-index: 10;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+    padding: 24px; text-align: center;
+    background: rgba(8, 7, 14, .55);
+    backdrop-filter: blur(6px);
+    transition: opacity .8s ease, visibility .8s;
+  }
+  .overlay.hidden { opacity: 0; visibility: hidden; }
+  .overlay h1 { font-family: "Fraunces", Georgia, serif; font-weight: 500; font-size: clamp(2.4rem, 7vw, 5.5rem); line-height: 1.05; }
+  .overlay p { color: rgba(255, 255, 255, .6); font-size: 1rem; letter-spacing: .12em; text-transform: uppercase; }
+  .overlay button {
+    margin-top: 26px; padding: 14px 34px;
+    border-radius: 999px; border: 1px solid rgba(255, 255, 255, .35);
+    background: rgba(255, 255, 255, .08); color: #fff;
+    font: 500 1rem "Inter", system-ui, sans-serif; letter-spacing: .04em;
+    cursor: pointer; transition: background .3s, transform .3s;
+  }
+  .overlay button:hover { background: rgba(255, 255, 255, .18); transform: scale(1.04); }
+  .overlay small { margin-top: 18px; color: rgba(255, 255, 255, .35); font-size: .78rem; letter-spacing: .05em; }
+
+  @media (max-width: 600px) {
+    .now { top: 18px; left: 16px; }
+    .pill { top: 16px; right: 16px; }
+    .hint, .overlay small { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .blob { animation: none; }
+  }
+</style>
+</head>
+<body class="paused">
+
+<div class="bg"><div class="blob"></div><div class="blob"></div><div class="blob"></div></div>
+<div class="vignette"></div>
+
+<div class="now"><b id="nowTitle"></b><span id="nowArtist"></span></div>
+<div class="pill">Paused</div>
+
+<main class="stage" id="lines"></main>
+<p class="next" id="next"></p>
+
+<div class="hint">space pause · ← → skip · R restart · F fullscreen</div>
+<div class="progress"><i id="bar"></i></div>
+
+<div class="overlay" id="overlay">
+  <h1 id="ovTitle"></h1>
+  <p id="ovArtist"></p>
+  <button id="ovBtn">▶&nbsp;&nbsp;Play</button>
+  <small>space pause · ← → skip · R restart · F fullscreen</small>
+</div>
+
+<script>
+// =====================================================================
+//  ✏️  YOUR SONG: edit everything in this block
+// =====================================================================
+const SONG = {
+  title:  "Herwee",
+  artist: "Crazy Sad Asians",
+
+  // Optional: drop an mp3 into this folder and put its file name here,
+  // e.g. "song.mp3". The lyrics will then follow the music.
+  audio: "",
+
+  // Each line:  [second it shows up, "the words"]
+  // Use "" for an instrumental break (shows breathing dots).
+  lyrics: [
+    [1,  "Тэнгэрт түгэх оддын цаана"],
+    [5,  "Чиний хүссэн хүсэл бий"],
+    [9,  "хайрыг чинь би хайж явахдаа"],
+    [13, "хоёр нүднээс чинь олсоон"],
+    [17, "Хэрвээ цаг хугацааг одоо зогсоовол"],
+    [21, "Чиний сонголт хэнийх байх вэ"],
+    [25, "Хэрвээ энэ бүхэн мөнхөд үргэлжилбэл"],
+    [29, "Чиний сонголт үүрдийнх байж чадах уу?"],
+    // [33, "Nothing ever felt like more"],
+    [37, ""],
+    [40, "Hold on, hold on"],
+    [44, "Till the morning comes"],
+  ],
+
+  // How long the last line stays on screen (seconds)
+  lastLineHold: 5,
+
+  // Background colors: moves to the next set on every line
+  colors: [
+    ["#ff5e9c", "#6d5cff", "#2ec5ff"],
+    ["#ff9f5c", "#ff4f7b", "#8a5cff"],
+    ["#36e0c8", "#3a7bff", "#b45cff"],
+    ["#ffcf5c", "#ff7a59", "#ff4fa3"],
+  ],
+};
+// =====================================================================
+//  Below is the player. No need to touch it.
+// =====================================================================
+
+const LINES = [...SONG.lyrics].sort((a, b) => a[0] - b[0]);
+const $ = (s) => document.querySelector(s);
+const linesEl = $("#lines"), nextEl = $("#next"), bar = $("#bar"), overlay = $("#overlay");
+const blobs = document.querySelectorAll(".blob");
+
+let audio = SONG.audio ? new Audio(SONG.audio) : null;
+let playing = false;
+let clockStart = 0;   // performance.now() when the clock was at 0
+let clockAt = 0;      // clock value while paused
+let shown = null;     // index of the line on screen
+
+document.title = `${SONG.title} · ${SONG.artist}`;
+$("#nowTitle").textContent = $("#ovTitle").textContent = SONG.title;
+$("#nowArtist").textContent = $("#ovArtist").textContent = SONG.artist;
+
+audio?.addEventListener("error", () => {
+  console.warn(`Couldn't load "${SONG.audio}", playing without music.`);
+  audio = null;
+  clockStart = performance.now() - clockAt * 1000;
+});
+
+const end = () => (audio && audio.duration) || (LINES.length ? LINES.at(-1)[0] + SONG.lastLineHold : 0);
+
+function now() {
+  if (audio) return audio.currentTime;
+  return playing ? (performance.now() - clockStart) / 1000 : clockAt;
+}
+
+function play() {
+  if (now() >= end()) seek(0);
+  if (audio) audio.play();
+  else clockStart = performance.now() - clockAt * 1000;
+  playing = true;
+  document.body.classList.remove("paused");
+  document.body.classList.add("started");
+  overlay.classList.add("hidden");
+}
+
+function pause() {
+  clockAt = now();
+  if (audio) audio.pause();
+  playing = false;
+  document.body.classList.add("paused");
+}
+
+function toggle() { playing ? pause() : play(); }
+
+function seek(t) {
+  t = Math.max(0, t);
+  if (audio) audio.currentTime = t;
+  clockAt = t;
+  clockStart = performance.now() - t * 1000;
+  shown = null; // redraw even if it's the same line
+}
+
+function finish() {
+  pause();
+  $("#ovBtn").textContent = "↻  Play again";
+  overlay.classList.remove("hidden");
+}
+
+function lineIndexAt(t) {
+  let i = -1;
+  while (i + 1 < LINES.length && LINES[i + 1][0] <= t) i++;
+  return i;
+}
+
+function paint(i) {
+  const set = SONG.colors[i % SONG.colors.length];
+  blobs.forEach((b, k) => (b.style.backgroundColor = set[k % set.length]));
+}
+
+let nextTimer;
+function setNext(text) {
+  clearTimeout(nextTimer);
+  nextEl.style.opacity = 0;
+  nextTimer = setTimeout(() => {
+    nextEl.textContent = text;
+    nextEl.style.opacity = 1;
+  }, 400);
+}
+
+function showLine(i, t) {
+  shown = i;
+
+  for (const old of linesEl.querySelectorAll(".line:not(.leaving)")) {
+    old.classList.add("leaving");
+    setTimeout(() => old.remove(), 1000);
+  }
+
+  if (i >= 0) {
+    const [start, text] = LINES[i];
+    const until = i + 1 < LINES.length ? LINES[i + 1][0] : start + SONG.lastLineHold;
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    const el = document.createElement("div");
+    el.className = "line";
+
+    if (words.length === 0) {
+      el.classList.add("break");
+      el.innerHTML = '<span class="dot"></span><span class="dot"></span><span class="dot"></span>';
+    } else {
+      // words float in one by one over the first half of the line
+      const step = Math.min(0.32, ((until - start) * 0.55) / words.length);
+      words.forEach((w, k) => {
+        const s = document.createElement("span");
+        s.className = "word";
+        s.textContent = w;
+        s.style.animationDelay = `${k * step - (t - start)}s`;
+        el.append(s, " ");
+      });
+    }
+    linesEl.append(el);
+    paint(i);
+  }
+
+  setNext(LINES[i + 1]?.[1] ?? "");
+}
+
+function tick() {
+  const t = now();
+  const i = lineIndexAt(t);
+  if (i !== shown) showLine(i, t);
+  bar.style.transform = `scaleX(${Math.min(t / end(), 1)})`;
+  if (playing && t >= end()) finish();
+  requestAnimationFrame(tick);
+}
+
+document.addEventListener("click", () => {
+  document.activeElement?.blur();
+  toggle();
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.code === "Space") {
+    e.preventDefault();
+    toggle();
+  } else if (e.code === "ArrowRight") {
+    const next = LINES[lineIndexAt(now()) + 1];
+    if (next) seek(next[0]);
+  } else if (e.code === "ArrowLeft") {
+    // first press restarts the current line, a quick second press goes back one
+    const i = lineIndexAt(now());
+    const back = i >= 0 && now() - LINES[i][0] > 1.5 ? i : i - 1;
+    seek(back >= 0 ? LINES[back][0] : 0);
+  } else if (e.key === "r" || e.key === "R") {
+    seek(0);
+    play();
+  } else if (e.key === "f" || e.key === "F") {
+    document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  }
+});
+
+let idleTimer;
+document.addEventListener("mousemove", () => {
+  document.body.classList.remove("idle");
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => document.body.classList.add("idle"), 2500);
+});
+
+paint(0);
+tick();
+</script>
+</body>
+</html>
